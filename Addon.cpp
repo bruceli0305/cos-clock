@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
 
 namespace {
 using namespace cos_clock;
@@ -22,7 +23,12 @@ constexpr char bindId[] = "COS_CLOCK_TOGGLE";
 constexpr char quickId[] = "COS_CLOCK";
 constexpr char iconId[] = "COS_CLOCK_ICON_V1";
 constexpr unsigned iconResource = 101;
+constexpr unsigned fontResource = 102;
 constexpr std::array<const char*, maxClocks> windowIds{"###CoSClock0", "###CoSClock1", "###CoSClock2"};
+constexpr std::wstring_view chineseGlyphs = L"协同学院时钟本地间服务器（）泰瑞亚标准周期简洁电子琥珀分屏冰蓝点阵象牙石英深海轨道小制显示此添加移除来源模板设置无法保存启用夏令未同步地图阶段：黎明白昼黄昏夜晚语言跟随系统体中文";
+
+enum class Language { System, English, Chinese };
+constexpr std::array languageIds{L"system", L"en", L"zh-CN"};
 
 struct Label {
     const char* en;
@@ -63,12 +69,14 @@ constexpr std::array templates{
 };
 
 AddonAPI_t* api = nullptr;
+HMODULE module = nullptr;
 std::filesystem::path settings;
 Clocks clocks;
 chat::PluginFonts fonts;
 ServerClock officialClock;
+Language language = Language::System;
 bool fontAttempted = false;
-bool preferChinese = false;
+bool systemChinese = false;
 bool visible = true;
 bool bindRegistered = false;
 bool shortcutRegistered = false;
@@ -77,24 +85,29 @@ std::atomic_bool toggleRequested = false;
 
 bool SupportsChinese(const ImFont& font)
 {
-    constexpr std::wstring_view glyphs = L"协同学院时钟本地间服务器（）泰瑞亚标准周期简洁电子琥珀分屏冰蓝点阵象牙石英深海轨道小制显示此添加移除来源模板设置无法保存启用夏令未同步地图阶段：黎明白昼黄昏夜晚";
-    return std::ranges::all_of(glyphs, [&font](wchar_t glyph) { return font.FindGlyphNoFallback(glyph) != nullptr; });
+    return std::ranges::all_of(chineseGlyphs, [&font](wchar_t glyph) { return font.FindGlyphNoFallback(glyph) != nullptr; });
 }
 
 ImFont* ChineseFont()
 {
-    if (!preferChinese) return nullptr;
     if (auto* font = ImGui::GetFont(); SupportsChinese(*font)) return font;
-    if (!api->SwapChain) return nullptr;
+    if (!api->SwapChain || !module) return nullptr;
     if (!fontAttempted) {
         fontAttempted = true;
-        fonts.Build();
+        const auto resource = FindResourceW(module, MAKEINTRESOURCEW(fontResource), RT_RCDATA);
+        const auto data = resource ? LoadResource(module, resource) : nullptr;
+        if (data) fonts.Build(LockResource(data), SizeofResource(module, resource), chineseGlyphs);
     }
     auto* swap = static_cast<IDXGISwapChain*>(api->SwapChain);
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     if (FAILED(swap->GetDevice(IID_PPV_ARGS(device.GetAddressOf()))) || !fonts.EnsureTexture(device.Get())) return nullptr;
     auto* font = fonts.Font();
     return font && SupportsChinese(*font) ? font : nullptr;
+}
+
+bool WantsChinese()
+{
+    return language == Language::Chinese || (language == Language::System && systemChinese);
 }
 
 void SaveClocks()
@@ -119,7 +132,7 @@ void Render()
     const auto* link = api->DataLink_Get ? static_cast<const NexusLinkData_t*>(api->DataLink_Get(DL_NEXUS_LINK)) : nullptr;
     if (link && !link->IsGameplay) return;
 
-    auto* font = ChineseFont();
+    auto* font = WantsChinese() ? ChineseFont() : nullptr;
     const bool chinese = font != nullptr;
     if (font) ImGui::PushFont(font);
     bool needsServer = false;
@@ -206,7 +219,25 @@ void Render()
 void Options()
 {
     auto* font = ChineseFont();
-    const bool chinese = font != nullptr;
+    if (font) ImGui::PushFont(font);
+    const std::array names{font ? "System default / 跟随系统" : "System default", "English", font ? "简体中文" : "Simplified Chinese"};
+    const auto selectedLanguage = static_cast<std::size_t>(language);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+    if (ImGui::BeginCombo(font ? "Language / 语言###ClockLanguage" : "Language###ClockLanguage", names[selectedLanguage])) {
+        for (std::size_t index = 0; index < names.size(); ++index) {
+            const bool selected = index == selectedLanguage;
+            if (ImGui::Selectable(names[index], selected)) {
+                language = static_cast<Language>(index);
+                saveFailed = settings.empty() ||
+                    !WritePrivateProfileStringW(L"Clock", L"Language", languageIds[index], settings.c_str());
+            }
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    if (font) ImGui::PopFont();
+    const bool chinese = font && WantsChinese();
+    if (!chinese) font = nullptr;
     if (font) ImGui::PushFont(font);
     ImGui::Checkbox(chinese ? "显示时钟" : "Show clocks", &visible);
     bool changed = false;
@@ -287,7 +318,9 @@ void Load(AddonAPI_t* host)
     ImGui::SetAllocatorFunctions(reinterpret_cast<void* (*)(size_t, void*)>(host->ImguiMalloc),
         reinterpret_cast<void (*)(void*, void*)>(host->ImguiFree));
     ImGui::SetCurrentContext(static_cast<ImGuiContext*>(host->ImguiContext));
-    preferChinese = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
+    systemChinese = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&signature), &module);
 
     if (host->Paths_GetAddonDirectory) {
         if (const auto* path = host->Paths_GetAddonDirectory(dataFolder); path && *path) {
@@ -299,6 +332,9 @@ void Load(AddonAPI_t* host)
                 wchar_t value[512]{};
                 GetPrivateProfileStringW(L"Clock", L"Clocks", L"local:digital", value, ARRAYSIZE(value), settings.c_str());
                 clocks = ParseClocks(value, templates);
+                GetPrivateProfileStringW(L"Clock", L"Language", L"system", value, ARRAYSIZE(value), settings.c_str());
+                const auto selected = std::ranges::find(languageIds, std::wstring_view(value));
+                if (selected != languageIds.end()) language = static_cast<Language>(selected - languageIds.begin());
             }
         }
     }
@@ -309,11 +345,8 @@ void Load(AddonAPI_t* host)
         bindRegistered = true;
     }
     if (bindRegistered && host->QuickAccess_Add && host->QuickAccess_Remove) {
-        HMODULE module = nullptr;
         const char* icon = "ICON_NEXUS";
-        if (host->Textures_GetOrCreateFromResource &&
-            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                reinterpret_cast<LPCWSTR>(&signature), &module) &&
+        if (host->Textures_GetOrCreateFromResource && module &&
             host->Textures_GetOrCreateFromResource(iconId, iconResource, module)) icon = iconId;
         host->QuickAccess_Add(quickId, icon, icon, bindId, displayName);
         shortcutRegistered = true;
@@ -331,7 +364,9 @@ void Unload()
     fonts.Reset();
     settings.clear();
     clocks = {};
-    fontAttempted = preferChinese = bindRegistered = shortcutRegistered = saveFailed = false;
+    language = Language::System;
+    module = nullptr;
+    fontAttempted = systemChinese = bindRegistered = shortcutRegistered = saveFailed = false;
     visible = true;
     toggleRequested = false;
     ImGui::SetCurrentContext(nullptr);
@@ -341,7 +376,7 @@ void Unload()
 
 extern "C" __declspec(dllexport) AddonDefinition_t* GetAddonDef()
 {
-    static AddonDefinition_t definition{signature, NEXUS_API_VERSION, displayName, {0, 3, 1, 0}, "gw2.org.cn",
+    static AddonDefinition_t definition{signature, NEXUS_API_VERSION, displayName, {0, 3, 2, 0}, "gw2.org.cn",
         "Local, server and Tyrian clocks.", Load, Unload, AF_None, UP_GitHub, updateLink};
     return &definition;
 }

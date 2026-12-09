@@ -68,6 +68,9 @@ if ($Package) {
         ''
         'Raidcore Real-Time API'
         (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'vendor/rtapi/LICENSE.txt') -Raw).TrimEnd()
+        ''
+        'CoS Clock UI font (subset of Noto Sans SC)'
+        (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'assets/OFL.txt') -Raw).TrimEnd()
     ) | Set-Content -LiteralPath $notices -Encoding utf8
     $releaseDll = Join-Path $release 'CoSClock.dll'
     Copy-Item -LiteralPath $dll -Destination $releaseDll -Force

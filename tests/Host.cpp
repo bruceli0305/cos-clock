@@ -32,6 +32,7 @@ std::string dataPath;
 std::string captured;
 bool quickAccess = false;
 ImVec2 lastOption;
+ImVec2 languageChoice;
 ImVec2 firstSource;
 ImVec2 firstFormat;
 ImVec2 firstDaylight;
@@ -144,7 +145,8 @@ bool Frame(bool showOptions = false, ImVec2 mouse = {-100, -100}, bool pressed =
         const auto origin = ImGui::GetCursorScreenPos();
         const auto frameHeight = ImGui::GetFrameHeight();
         const auto spacing = ImGui::GetStyle().ItemSpacing.y;
-        firstSource = {origin.x + 15, origin.y + frameHeight * 1.5f + spacing * 2};
+        languageChoice = {origin.x + 15, origin.y + frameHeight * .5f};
+        firstSource = {origin.x + 15, origin.y + frameHeight * 2.5f + spacing * 3};
         firstFormat = {firstSource.x, firstSource.y + (frameHeight + spacing) * 2};
         firstDaylight = {firstSource.x, firstSource.y + (frameHeight + spacing) * 3};
         options();
@@ -170,11 +172,16 @@ void ClickLastOption()
     Click(lastOption);
 }
 
-std::wstring ReadClocks(const std::filesystem::path& settingsFile)
+std::wstring ReadClockSetting(const std::filesystem::path& settingsFile, const wchar_t* name)
 {
     wchar_t value[512]{};
-    GetPrivateProfileStringW(L"Clock", L"Clocks", L"", value, ARRAYSIZE(value), settingsFile.c_str());
+    GetPrivateProfileStringW(L"Clock", name, L"", value, ARRAYSIZE(value), settingsFile.c_str());
     return value;
+}
+
+std::wstring ReadClocks(const std::filesystem::path& settingsFile)
+{
+    return ReadClockSetting(settingsFile, L"Clocks");
 }
 
 void CheckOverlay()
@@ -479,6 +486,71 @@ void CheckAddon(AddonDefinition_t& definition, const std::filesystem::path& sett
     definition.Unload();
     ImGui::DestroyContext(context);
 }
+
+void CheckLanguage(AddonDefinition_t& definition, const std::filesystem::path& settingsFile)
+{
+    using Microsoft::WRL::ComPtr;
+    const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 32, 32,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    Check(window != nullptr, "create a window for font texture testing");
+    DXGI_SWAP_CHAIN_DESC description{};
+    description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferCount = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.OutputWindow = window;
+    description.Windowed = TRUE;
+    ComPtr<IDXGISwapChain> swap;
+    ComPtr<ID3D11Device> device;
+    Check(SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0,
+        nullptr, 0, D3D11_SDK_VERSION, &description, &swap, &device, nullptr, nullptr)), "create fixture swap chain");
+    auto* context = ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {1000, 740};
+    io.SetClipboardTextFn = [](void*, const char* value) { captured = value; };
+    Check(io.Fonts->AddFontDefault() && io.Fonts->Build(), "build English-only host atlas");
+    io.Fonts->SetTexID(reinterpret_cast<ImTextureID>(1));
+    auto host = MakeHost(context);
+    host.SwapChain = swap.Get();
+    Check(WritePrivateProfileStringW(L"Clock", L"Clocks", L"local:digital:0", settingsFile.c_str())
+        && WritePrivateProfileStringW(L"Clock", L"Language", L"en", settingsFile.c_str()), "write English starting preference");
+    definition.Load(&host);
+    const auto choose = [&](int index) {
+        Frame(true);
+        Click(languageChoice);
+        Frame(true);
+        const auto* popup = ImGui::FindWindowByName("##Combo_00");
+        Check(popup && popup->Active, "open language selector");
+        constexpr float fallbackFontSize = 16;
+        const auto row = fallbackFontSize + ImGui::GetStyle().ItemSpacing.y;
+        Click({popup->Pos.x + 22, popup->DC.CursorStartPos.y + row * static_cast<float>(index) + fallbackFontSize * .5f});
+        Frame(true);
+    };
+    Frame(true);
+    Frame(true);
+    Check(captured.find("Use daylight saving time") != captured.npos && captured.find("Language / 语言") != captured.npos,
+        "English UI and bilingual selector");
+    choose(2);
+    Check(ReadClockSetting(settingsFile, L"Language") == L"zh-CN" && captured.find("启用夏令时") != captured.npos,
+        "Chinese UI with bundled font");
+    Frame();
+    Frame();
+    Check(captured.find("本地时间") != captured.npos, "clock overlay switches to Chinese");
+    definition.Unload();
+    definition.Load(&host);
+    Frame(true);
+    Check(captured.find("启用夏令时") != captured.npos, "language persists after reloading the DLL");
+    choose(1);
+    Check(ReadClockSetting(settingsFile, L"Language") == L"en" && captured.find("Use daylight saving time") != captured.npos,
+        "switch UI back to English");
+    choose(0);
+    Check(ReadClockSetting(settingsFile, L"Language") == L"system", "can restore the Windows language preference");
+    definition.Unload();
+    ImGui::DestroyContext(context);
+    swap.Reset();
+    DestroyWindow(window);
+}
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -529,7 +601,10 @@ int wmain(int argc, wchar_t** argv)
         const auto path = directory.u8string();
         dataPath.assign(reinterpret_cast<const char*>(path.data()), path.size());
         if (preview) RunPreview(*addon);
-        else CheckAddon(*addon, settingsFile);
+        else {
+            CheckAddon(*addon, settingsFile);
+            CheckLanguage(*addon, settingsFile);
+        }
         Check(FreeLibrary(dll) != FALSE, "free DLL");
         if (preview) return 0;
         std::filesystem::remove(settingsFile);

@@ -4,6 +4,8 @@ Windows x64 Nexus 插件，在 Nexus 列表显示为 `CoS Clock`。将 `CoSClock
 
 初次加载显示一只本地时钟。在 Nexus 的插件选项中可添加、移除时钟，并为每只选择时间来源和模板，最多同时显示三只。每只是独立的无顶栏小窗。按住窗面可移动，拖动右下角可缩放，也可以在设置里单独隐藏。电子钟可切换 24／12 小时制，两款石英使用 12 小时制。12 小时制显示 AM／PM。
 
+在「Language / 语言」中可选择跟随系统、English 或简体中文，时钟面板与设置同时切换。语言选择在重载后保留。
+
 时间来源、模板、时制、夏令时选项和显示状态保存在插件数据目录的 `CoSClock/clock.ini`，各小窗的位置和大小由 Nexus 保存。旧版电子钟配置沿用原先的 24 小时制。
 
 - 本地钟可单独勾选「启用夏令时」。勾选时按 Windows 当前时区的规则在夏令时和标准时间之间切换，取消后全年使用标准时间。 [Windows 动态夏令时换算](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex)

@@ -7,37 +7,20 @@ bool PluginFonts::ValidDimensions(int width, int height, UINT limit)
         && static_cast<uint64_t>(width) * height <= 32ull * 1024 * 1024;
 }
 
-bool PluginFonts::Build()
+bool PluginFonts::Build(void* data, DWORD size, std::wstring_view glyphs)
 {
     Reset();
-    wchar_t windows[MAX_PATH]{};
-    const auto length = GetWindowsDirectoryW(windows, MAX_PATH);
-    if (!length || length >= MAX_PATH) return false;
-    return Build(std::filesystem::path(windows) / L"Fonts");
-}
-
-bool PluginFonts::Build(const std::filesystem::path& root)
-{
-    Reset();
-    const auto chinese = root / L"msyh.ttc";
-    const auto korean = root / L"malgun.ttf";
-    std::error_code error;
-    const auto primary = std::filesystem::is_regular_file(chinese, error) ? chinese : root / L"segoeui.ttf";
-    if (!std::filesystem::is_regular_file(primary, error)) return false;
+    if (!data || !size || size > 1024 * 1024) return false;
     atlas_ = std::make_unique<ImFontAtlas>();
-    atlas_->TexDesiredWidth = 4096;
+    ImFontGlyphRangesBuilder builder;
+    builder.AddRanges(atlas_->GetGlyphRangesDefault());
+    for (const auto glyph : glyphs) builder.AddChar(static_cast<ImWchar>(glyph));
+    builder.BuildRanges(&ranges_);
     ImFontConfig config;
     config.OversampleH = config.OversampleV = 1;
-    // These ranges belong only to this atlas; never publish them to Nexus localization.
-    static constexpr ImWchar ranges[]{0x20, 0x052f, 0x2000, 0x206f, 0x3000, 0x30ff, 0x3400, 0x9fff, 0xff00, 0xffef, 0};
-    font_ = atlas_->AddFontFromFileTTF(primary.string().c_str(), 16, &config, ranges);
-    if (!font_) { Reset(); return false; }
-    if (std::filesystem::is_regular_file(korean, error)) {
-        static constexpr ImWchar hangul[]{0x1100, 0x11ff, 0x3130, 0x318f, 0xac00, 0xd7a3, 0};
-        config.MergeMode = true;
-        if (!atlas_->AddFontFromFileTTF(korean.string().c_str(), 16, &config, hangul)) { Reset(); return false; }
-    }
-    if (!atlas_->Build() || !ValidDimensions(atlas_->TexWidth, atlas_->TexHeight, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)) {
+    config.FontDataOwnedByAtlas = false;
+    font_ = atlas_->AddFontFromMemoryTTF(data, static_cast<int>(size), 16, &config, ranges_.Data);
+    if (!font_ || !atlas_->Build() || !ValidDimensions(atlas_->TexWidth, atlas_->TexHeight, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)) {
         Reset();
         return false;
     }
@@ -85,5 +68,6 @@ void PluginFonts::Reset()
     device_.Reset();
     font_ = nullptr;
     atlas_.reset();
+    ranges_.clear();
 }
 }
