@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND window, UINT message, WPARAM key, LPARAM flags);
 
@@ -81,12 +82,14 @@ void CheckModel()
         && restored.items[2].cycle == HourCycle::TwentyFour, "visibility, window IDs and format survive rereading");
     Check(ParseClocks(L"invalid:", styles).count == 1, "invalid configuration falls back to the default");
     Check(SerializeClocks(ParseClocks(L"none", styles), styles) == L"none", "empty selection round trip");
-    using namespace std::chrono_literals;
+    using namespace std::chrono;
     const auto at = Monotonic::now();
-    const ServerSample sample{{23, 59, 57}, at};
+    const ServerSample sample{sys_days{2026y / December / 31} + 23h + 59min + 57s, at};
     const auto afterMidnight = sample.At(at + 5s);
-    Check(afterMidnight && afterMidnight->hour == 0 && afterMidnight->minute == 0 && afterMidnight->second == 2,
+    Check(afterMidnight && afterMidnight->time.hour == 0 && afterMidnight->time.minute == 0 && afterMidnight->time.second == 2,
         "official time advances monotonically across midnight");
+    Check(afterMidnight->date.year == 2027 && afterMidnight->date.month == 1 && afterMidnight->date.day == 1
+        && afterMidnight->date.weekday == 5, "official date and weekday roll over with UTC time");
     Check(!sample.At(at - 1s) && !sample.At(at + 5min), "unavailable for a future or expired official time sample");
 }
 
@@ -116,6 +119,44 @@ void CheckLocalTime()
     check(7, 15, 12, 0, 4, false);
     check(3, 8, 10, 0, 2, false);
     check(11, 1, 8, 59, 0, false);
+    Time time{};
+    CalendarDate date{};
+    const SYSTEMTIME utcAfterNewYear{2027, 1, 0, 1, 0, 0, 2, 0};
+    Check(ReadLocalTime(utcAfterNewYear, time, true, &pacific, &date) && time.hour == 16 && time.second == 2
+        && date.year == 2026 && date.month == 12 && date.day == 31 && date.weekday == 4,
+        "local date is the calendar day after timezone conversion");
+}
+
+void CheckDigitalSeconds()
+{
+    using DrawFace = void (*)(Time, HourCycle, ImVec2, bool);
+    constexpr std::array<DrawFace, 3> digitalFaces{DrawDigital, DrawAmber, DrawMatrix};
+    const ImVec2 area{96, 72};
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize({320, 250}, ImGuiCond_Always);
+    ImGui::Begin("Digital face test");
+    auto* canvas = ImGui::GetWindowDrawList();
+    const auto origin = ImGui::GetCursorScreenPos();
+    const auto vertices = [&](DrawFace draw, unsigned second, bool showSeconds) {
+        const int start = canvas->VtxBuffer.Size;
+        draw({23, 59, second}, HourCycle::Twelve, area, showSeconds);
+        std::vector<std::array<float, 3>> result;
+        for (int index = start; index < canvas->VtxBuffer.Size; ++index) {
+            const auto& vertex = canvas->VtxBuffer[index];
+            Check(vertex.pos.x >= origin.x - 1 && vertex.pos.x <= origin.x + area.x + 1
+                && vertex.pos.y >= origin.y - 1 && vertex.pos.y <= origin.y + area.y + 1,
+                "digital face fits the compact content area");
+            result.push_back({vertex.pos.x, vertex.pos.y, static_cast<float>(vertex.col & 0x00ffffff)});
+        }
+        return result;
+    };
+    for (const auto draw : digitalFaces) {
+        const auto first = vertices(draw, 8, true);
+        Check(!first.empty() && first != vertices(draw, 59, true), "digital face renders changing seconds");
+        Check(vertices(draw, 8, false) == vertices(draw, 59, false), "Tyrian digital face ignores seconds");
+    }
+    ImGui::End();
+    ImGui::Render();
 }
 
 ImGuiWindow* ClockWindow(std::size_t slot)
@@ -207,12 +248,12 @@ void Drag(ImVec2 from, ImVec2 to)
     Frame(false, to);
 }
 
-float DigitsHeight(const ImGuiWindow& window)
+float InkHeight(const ImGuiWindow& window, ImU32 ink)
 {
     float top = FLT_MAX;
     float bottom = 0;
     for (const auto& vertex : window.DrawList->VtxBuffer) {
-        if (vertex.col != digitalInk) continue;
+        if (vertex.col != ink) continue;
         top = std::min(top, vertex.pos.y);
         bottom = std::max(bottom, vertex.pos.y);
     }
@@ -230,16 +271,21 @@ void CheckWindowInteraction()
     const auto secondSize = second->Size;
     const auto thirdPos = third->Pos;
     const auto thirdSize = third->Size;
-    const auto initialDigits = DigitsHeight(*first);
+    constexpr auto dateInk = IM_COL32(224, 235, 237, 255);
+    const auto initialDigits = InkHeight(*first, digitalInk);
+    const auto initialDate = InkHeight(*first, dateInk);
+    Check(initialDate > 0, "date and weekday render on the local clock");
     const ImVec2 grab(firstPos.x + 20, firstPos.y + 24);
     Drag(grab, {grab.x + 16, grab.y + 96});
     Check(first->Pos.y > firstPos.y + 80, "dragging the clock face moves it");
     const ImVec2 corner(first->Pos.x + first->Size.x - 4, first->Pos.y + first->Size.y - 4);
     Drag(corner, {corner.x + 70, corner.y + 40});
-    Check(first->Size.x > firstSize.x + 50 && DigitsHeight(*first) > initialDigits + 9, "drag resize enlarges the digits");
+    Check(first->Size.x > firstSize.x + 50 && InkHeight(*first, digitalInk) > initialDigits + 9, "drag resize enlarges the digits");
+    Check(InkHeight(*first, dateInk) > initialDate + 2, "drag resize enlarges the date and weekday");
     const ImVec2 enlargedCorner(first->Pos.x + first->Size.x - 4, first->Pos.y + first->Size.y - 4);
     Drag(enlargedCorner, {enlargedCorner.x - 70, enlargedCorner.y - 40});
-    Check(first->Size.x < firstSize.x + 10 && DigitsHeight(*first) < initialDigits + 5, "drag resize shrinks the digits");
+    Check(first->Size.x < firstSize.x + 10 && InkHeight(*first, digitalInk) < initialDigits + 5, "drag resize shrinks the digits");
+    Check(InkHeight(*first, dateInk) > 0 && InkHeight(*first, dateInk) < initialDate + 2, "date scales back to fit the compact clock");
     Check(second->Pos.x == secondPos.x && second->Pos.y == secondPos.y && second->Size.x == secondSize.x
         && second->Size.y == secondSize.y && third->Pos.x == thirdPos.x && third->Pos.y == thirdPos.y
         && third->Size.x == thirdSize.x && third->Size.y == thirdSize.y, "resizing and moving one window leaves the others alone");
@@ -288,7 +334,7 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM key, LPARAM
 void RunPreview(AddonDefinition_t& definition)
 {
     using Microsoft::WRL::ComPtr;
-    constexpr UINT width = 700, height = 630;
+    constexpr UINT width = 700, height = 665;
     constexpr wchar_t windowClass[] = L"CoSClockPreview";
     const auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW style{};
@@ -349,8 +395,8 @@ void RunPreview(AddonDefinition_t& definition)
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         render();
-        ImGui::SetNextWindowPos({24, 247}, ImGuiCond_Always);
-        ImGui::SetNextWindowSize({width - 48, height - 271}, ImGuiCond_Always);
+        ImGui::SetNextWindowPos({24, 270}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize({width - 48, height - 294}, ImGuiCond_Always);
         constexpr auto panelFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar
             | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin("Settings", nullptr, panelFlags)) options();
@@ -380,6 +426,7 @@ void CheckAddon(AddonDefinition_t& definition, const std::filesystem::path& sett
     int width = 0, height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     io.Fonts->SetTexID(reinterpret_cast<ImTextureID>(1));
+    CheckDigitalSeconds();
     auto host = MakeHost(context);
 
     definition.Load(&host);
@@ -536,7 +583,8 @@ void CheckLanguage(AddonDefinition_t& definition, const std::filesystem::path& s
         "Chinese UI with bundled font");
     Frame();
     Frame();
-    Check(captured.find("本地时间") != captured.npos, "clock overlay switches to Chinese");
+    Check(captured.find("本地时间") != captured.npos && captured.find("周") != captured.npos,
+        "clock label and weekday switch to Chinese");
     definition.Unload();
     definition.Load(&host);
     Frame(true);
@@ -561,7 +609,11 @@ int wmain(int argc, wchar_t** argv)
             std::fputs("No fresh UTC sample from api.guildwars2.com.\n", stderr);
             return 1;
         }
-        std::printf("Official API UTC %02u:%02u:%02u\n", sample->utc.hour, sample->utc.minute, sample->utc.second);
+        const auto dateTime = sample->At(sample->anchor);
+        if (!dateTime) return 1;
+        const auto [hour, minute, second] = dateTime->time;
+        const auto [year, month, day, weekday] = dateTime->date;
+        std::printf("Official API UTC %04u-%02u-%02u %02u:%02u:%02u (weekday %u)\n", year, month, day, hour, minute, second, weekday);
         return 0;
     }
     const bool preview = argc == 3 && std::wstring_view(argv[2]) == L"--preview";

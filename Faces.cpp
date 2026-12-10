@@ -68,20 +68,27 @@ void StrokeDigit(ImDrawList& canvas, unsigned digit, ImVec2 at, float height, Im
     canvas.AddPolyline(points.data(), static_cast<int>(stroke.count), ink, false, std::max(.75f, height * .075f));
 }
 
-std::array<unsigned, 4> Digits(Time time, HourCycle cycle)
+std::array<unsigned, 6> Digits(Time time, HourCycle cycle)
 {
     const auto hour = DisplayHour(time, cycle);
-    return {hour / 10, hour % 10, time.minute / 10, time.minute % 10};
+    return {hour / 10, hour % 10, time.minute / 10, time.minute % 10, time.second / 10, time.second % 10};
 }
 
-void StrokeTime(ImDrawList& canvas, const std::array<unsigned, 4>& digits, ImVec2 center, float height, ImU32 ink)
+constexpr float strokeGroupPitch = 2.05f;
+
+void StrokeTime(ImDrawList& canvas, const std::array<unsigned, 6>& digits, std::size_t groups,
+    ImVec2 center, float height, ImU32 ink)
 {
-    constexpr float offsets[]{-1.63f, -.90f, .32f, 1.05f};
-    for (std::size_t i = 0; i < digits.size(); ++i) {
-        StrokeDigit(canvas, digits[i], {center.x + offsets[i] * height, center.y - height * .5f}, height, ink);
-    }
-    for (const auto side : {-1.f, 1.f}) {
-        canvas.AddCircleFilled({center.x, center.y + side * height * .21f}, height * .054f, ink);
+    const float left = center.x - (static_cast<float>(groups - 1) * strokeGroupPitch + 1.31f) * height * .5f;
+    for (std::size_t group = 0; group < groups; ++group) {
+        const float x = left + static_cast<float>(group) * strokeGroupPitch * height;
+        const float y = center.y - height * .5f;
+        StrokeDigit(canvas, digits[group * 2], {x, y}, height, ink);
+        StrokeDigit(canvas, digits[group * 2 + 1], {x + height * .73f, y}, height, ink);
+        if (group + 1 == groups) continue;
+        for (const auto side : {-1.f, 1.f}) {
+            canvas.AddCircleFilled({x + height * 1.68f, center.y + side * height * .21f}, height * .054f, ink);
+        }
     }
 }
 
@@ -153,22 +160,28 @@ void Orbit(ImDrawList& canvas, ImVec2 center, float radius, float turn, float wi
 }
 }
 
-void DrawDigital(Time time, HourCycle cycle, ImVec2 area)
+void DrawDigital(Time time, HourCycle cycle, ImVec2 area, bool showSeconds)
 {
-    const float size = std::min(area.y * .92f, area.x / 3.48f);
-    if (size > 0) StrokeTime(*ImGui::GetWindowDrawList(), Digits(time, cycle), Center(area), size, digitalInk);
+    const std::size_t groups = showSeconds ? 3 : 2;
+    const float width = static_cast<float>(groups - 1) * strokeGroupPitch + 1.45f;
+    const float size = std::min(area.y * .92f, area.x / width);
+    if (size > 0) StrokeTime(*ImGui::GetWindowDrawList(), Digits(time, cycle), groups, Center(area), size, digitalInk);
 }
 
-void DrawAmber(Time time, HourCycle cycle, ImVec2 area)
+void DrawAmber(Time time, HourCycle cycle, ImVec2 area, bool showSeconds)
 {
-    const float size = std::min(area.y / 1.23f, area.x / 3.6f);
+    constexpr float pitch = 1.88f;
+    const std::size_t groups = showSeconds ? 3 : 2;
+    const float width = static_cast<float>(groups - 1) * pitch + 1.48f;
+    const float size = std::min(area.y / 1.23f, area.x / (width + .24f));
     if (size <= 0) return;
     auto& canvas = *ImGui::GetWindowDrawList();
     const auto center = Center(area);
     const auto digits = Digits(time, cycle);
-    constexpr float offsets[]{-1.62f, -.86f, .26f, 1.02f};
-    for (std::size_t index = 0; index < digits.size(); ++index) {
-        const ImVec2 origin(center.x + offsets[index] * size, center.y - size * .5f);
+    const float left = center.x + (.055f - width * .5f) * size;
+    for (std::size_t index = 0; index < groups * 2; ++index) {
+        const auto offset = static_cast<float>(index / 2) * pitch + static_cast<float>(index % 2) * .76f;
+        const ImVec2 origin(left + offset * size, center.y - size * .5f);
         const ImVec2 min(origin.x - size * .055f, origin.y - size * .08f);
         const ImVec2 max(origin.x + size * .665f, origin.y + size * 1.08f);
         canvas.AddRectFilled(min, max, IM_COL32(51, 33, 24, 255), size * .07f);
@@ -176,29 +189,37 @@ void DrawAmber(Time time, HourCycle cycle, ImVec2 area)
         Segments(canvas, digits[index], origin, size);
         canvas.AddLine({min.x, center.y}, {max.x, center.y}, IM_COL32(28, 18, 15, 145));
     }
-    for (const auto side : {-1.f, 1.f}) {
-        const auto y = center.y + side * size * .16f;
-        canvas.AddRectFilled({center.x - size * .041f, y - size * .041f}, {center.x + size * .041f, y + size * .041f}, amberInk);
+    for (std::size_t group = 0; group + 1 < groups; ++group) {
+        const auto x = left + (static_cast<float>(group) * pitch + 1.625f) * size;
+        for (const auto side : {-1.f, 1.f}) {
+            const auto y = center.y + side * size * .16f;
+            canvas.AddRectFilled({x - size * .041f, y - size * .041f}, {x + size * .041f, y + size * .041f}, amberInk);
+        }
     }
 }
 
-void DrawMatrix(Time time, HourCycle cycle, ImVec2 area)
+void DrawMatrix(Time time, HourCycle cycle, ImVec2 area, bool showSeconds)
 {
-    const float step = std::min(area.y / 17.5f, area.x / 14.f);
+    const std::size_t rows = showSeconds ? 3 : 2;
+    constexpr float pitch = 8.8f;
+    const float top = static_cast<float>(rows - 1) * pitch * .5f + 3;
+    const float step = std::min(area.y / (top * 2 + 2.7f), area.x / 14.f);
     if (step <= 0) return;
     auto& canvas = *ImGui::GetWindowDrawList();
     const auto center = Center(area);
     const auto digits = Digits(time, cycle);
-    for (std::size_t index = 0; index < digits.size(); ++index) {
-        const float x = center.x + (index % 2 == 0 ? -5.f : 1.f) * step;
-        const float y = center.y + (index < 2 ? -7.4f : 1.4f) * step;
-        DotDigit(canvas, digits[index], {x, y}, step);
+    for (std::size_t row = 0; row < rows; ++row) {
+        const float y = center.y + (static_cast<float>(row) * pitch - top) * step;
+        DotDigit(canvas, digits[row * 2], {center.x - 5 * step, y}, step);
+        DotDigit(canvas, digits[row * 2 + 1], {center.x + step, y}, step);
+        if (row + 1 == rows) continue;
+        const float separatorY = y + (pitch * .5f + 3) * step;
+        canvas.AddLine({center.x - step * 6, separatorY}, {center.x + step * 6, separatorY},
+            IM_COL32(78, 143, 174, 255), std::max(1.f, step * .13f));
     }
-    canvas.AddLine({center.x - step * 6, center.y}, {center.x + step * 6, center.y},
-        IM_COL32(78, 143, 174, 255), std::max(1.f, step * .13f));
 }
 
-void DrawQuartz(Time time, HourCycle cycle, ImVec2 area)
+void DrawQuartz(Time time, HourCycle cycle, ImVec2 area, bool)
 {
     const float radius = std::min(area.x, area.y) * .48f;
     if (radius <= 0) return;
@@ -232,7 +253,7 @@ void DrawQuartz(Time time, HourCycle cycle, ImVec2 area)
     canvas.AddCircleFilled(center, radius * .052f, quartzAccent);
 }
 
-void DrawOrbit(Time time, HourCycle cycle, ImVec2 area)
+void DrawOrbit(Time time, HourCycle cycle, ImVec2 area, bool)
 {
     const float radius = std::min(area.x, area.y) * .48f;
     if (radius <= 0) return;
@@ -248,6 +269,6 @@ void DrawOrbit(Time time, HourCycle cycle, ImVec2 area)
     Orbit(canvas, center, radius * .83f, HourTurn(time, cycle), radius * .035f, orbitInk);
     Orbit(canvas, center, radius * .71f, minuteTurn, radius * .032f, IM_COL32(121, 176, 255, 255));
     Orbit(canvas, center, radius * .59f, static_cast<float>(time.second) / 60, radius * .024f, IM_COL32(255, 169, 96, 255));
-    StrokeTime(canvas, Digits(time, cycle), center, radius * .27f, orbitInk);
+    StrokeTime(canvas, Digits(time, cycle), 2, center, radius * .27f, orbitInk);
 }
 }

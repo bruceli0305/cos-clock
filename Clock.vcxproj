@@ -47,7 +47,6 @@
   </ItemDefinitionGroup>
   <ItemGroup Condition="'$(TestHost)'!='true'">
     <ClCompile Include="Addon.cpp" />
-    <ClCompile Include="Faces.cpp" />
     <ClCompile Include="PluginFonts.cpp" />
     <ResourceCompile Include="Clock.rc" />
   </ItemGroup>
@@ -62,6 +61,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Faces.cpp" />
     <ClCompile Include="ServerTime.cpp" />
     <ClCompile Include="$(ImGuiDir)\imgui.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="$(ImGuiDir)\imgui_draw.cpp"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>

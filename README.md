@@ -6,6 +6,8 @@ Windows x64 Nexus 插件，在 Nexus 列表显示为 `CoS Clock`。将 `CoSClock
 
 在「Language / 语言」中可选择跟随系统、English 或简体中文，时钟面板与设置同时切换。语言选择在重载后保留。
 
+本地和服务器的简洁电子、琥珀分屏和冰蓝点阵显示时、分、秒。两种时间来源都在表盘下显示年月日和星期，分别按 Windows 时区和 UTC 换日。泰瑞亚数字表盘显示时、分。
+
 时间来源、模板、时制、夏令时选项和显示状态保存在插件数据目录的 `CoSClock/clock.ini`，各小窗的位置和大小由 Nexus 保存。旧版电子钟配置沿用原先的 24 小时制。
 
 - 本地钟可单独勾选「启用夏令时」。勾选时按 Windows 当前时区的规则在夏令时和标准时间之间切换，取消后全年使用标准时间。 [Windows 动态夏令时换算](https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-systemtimetotzspecificlocaltimeex)
@@ -17,7 +19,7 @@ Windows x64 Nexus 插件，在 Nexus 列表显示为 `CoS Clock`。将 `CoSClock
 
 - 简洁电子使用等宽线描数字与横排布局。
 - 琥珀分屏让每位七段数字各占一块面板，以横线分割上下半屏。 [Casio 数码表参考](https://www.casio.com/us/watches/casio/product.F-91W-1/)
-- 冰蓝点阵把小时和分钟分成上下两行，由圆形点阵组成数字。 [LaMetric LED 钟参考](https://lametric.com/en-US/time/tech-specs)
+- 冰蓝点阵把时、分、秒分行显示，由圆形点阵组成数字。 [LaMetric LED 钟参考](https://lametric.com/en-US/time/tech-specs)
 - 象牙石英使用三根指针、纸白表盘和四个方向的数字刻度。 [Braun 石英钟参考](https://braun-clocks.com/collections/wall-clocks/products/bc17-classic-large-analogue-wall-clock-white) · [Junghans Max Bill 石英钟参考](https://bauhaus-shop.de/en/products/junghans-max-bill-wanduhr-zahlenblatt-klein)
 - 深海轨道用三条同心弧显示时、分、秒，中心显示数字时间。
 

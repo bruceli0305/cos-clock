@@ -14,13 +14,17 @@ struct HttpHandle {
 };
 }
 
-std::optional<Time> ServerSample::At(Monotonic::time_point now) const
+std::optional<DateTime> ServerSample::At(Monotonic::time_point now) const
 {
     const auto elapsed = now - anchor;
     if (elapsed < 0s || elapsed >= 5min) return {};
-    const auto seconds = static_cast<unsigned>(duration_cast<std::chrono::seconds>(elapsed).count());
-    const auto timeOfDay = (utc.hour * 3600 + utc.minute * 60 + utc.second + seconds) % 86400;
-    return Time{timeOfDay / 3600, timeOfDay / 60 % 60, timeOfDay % 60};
+    const auto current = utc + duration_cast<seconds>(elapsed);
+    const auto day = floor<days>(current);
+    const auto secondsOfDay = static_cast<unsigned>((current - day).count());
+    const year_month_day date{day};
+    return DateTime{{secondsOfDay / 3600, secondsOfDay / 60 % 60, secondsOfDay % 60},
+        {static_cast<unsigned>(static_cast<int>(date.year())), static_cast<unsigned>(date.month()),
+            static_cast<unsigned>(date.day()), weekday{day}.c_encoding()}};
 }
 
 std::optional<ServerSample> FetchOfficialTime(std::stop_token stop)
@@ -59,10 +63,13 @@ std::optional<ServerSample> FetchOfficialTime(std::stop_token stop)
     if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_DATE | WINHTTP_QUERY_FLAG_SYSTEMTIME,
         WINHTTP_HEADER_NAME_BY_INDEX, &date, &length, WINHTTP_NO_HEADER_INDEX) || date.wYear < 2012
         || date.wHour > 23 || date.wMinute > 59 || date.wSecond > 59) return fail("Date header");
-    return ServerSample{{date.wHour, date.wMinute, date.wSecond}, received - (received - started) / 2};
+    const auto calendar = year{date.wYear} / date.wMonth / date.wDay;
+    if (!calendar.ok()) return fail("Date header calendar");
+    return ServerSample{sys_days{calendar} + hours{date.wHour} + minutes{date.wMinute} + seconds{date.wSecond},
+        received - (received - started) / 2};
 }
 
-std::optional<Time> ServerClock::Current()
+std::optional<DateTime> ServerClock::Current()
 {
     const auto now = Monotonic::now();
     if (pending_.valid() && pending_.wait_for(0s) == std::future_status::ready) {

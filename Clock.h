@@ -63,6 +63,18 @@ struct Time {
     unsigned second = 0;
 };
 
+struct CalendarDate {
+    unsigned year;
+    unsigned month;
+    unsigned day;
+    unsigned weekday; // Sunday is 0.
+};
+
+struct DateTime {
+    Time time;
+    CalendarDate date;
+};
+
 constexpr unsigned DisplayHour(Time time, HourCycle cycle)
 {
     if (cycle == HourCycle::TwentyFour) return time.hour;

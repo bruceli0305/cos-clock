@@ -5,7 +5,7 @@
 
 namespace cos_clock {
 inline bool ReadLocalTime(const SYSTEMTIME& utc, Time& result, bool useDaylight = true,
-    const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr)
+    const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr, CalendarDate* date = nullptr)
 {
     DYNAMIC_TIME_ZONE_INFORMATION rules{};
     if (zone) rules = *zone;
@@ -23,6 +23,7 @@ inline bool ReadLocalTime(const SYSTEMTIME& utc, Time& result, bool useDaylight 
         if (!SystemTimeToTzSpecificLocalTime(&fixed, &utc, &local)) return false;
     }
     result = {local.wHour, local.wMinute, local.wSecond};
+    if (date) *date = {local.wYear, local.wMonth, local.wDay, local.wDayOfWeek};
     return true;
 }
 }

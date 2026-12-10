@@ -11,17 +11,17 @@ namespace cos_clock {
 using Monotonic = std::chrono::steady_clock;
 
 struct ServerSample {
-    Time utc;
+    std::chrono::sys_seconds utc;
     Monotonic::time_point anchor;
 
-    std::optional<Time> At(Monotonic::time_point now) const;
+    std::optional<DateTime> At(Monotonic::time_point now) const;
 };
 
 std::optional<ServerSample> FetchOfficialTime(std::stop_token stop = {});
 
 class ServerClock {
 public:
-    std::optional<Time> Current();
+    std::optional<DateTime> Current();
     void Reset();
 
 private:

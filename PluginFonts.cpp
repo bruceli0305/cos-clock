@@ -19,11 +19,14 @@ bool PluginFonts::Build(void* data, DWORD size, std::wstring_view glyphs)
     ImFontConfig config;
     config.OversampleH = config.OversampleV = 1;
     config.FontDataOwnedByAtlas = false;
-    font_ = atlas_->AddFontFromMemoryTTF(data, static_cast<int>(size), 16, &config, ranges_.Data);
+    constexpr float rasterSize = 40.0f;
+    constexpr float uiSize = 16.0f;
+    font_ = atlas_->AddFontFromMemoryTTF(data, static_cast<int>(size), rasterSize, &config, ranges_.Data);
     if (!font_ || !atlas_->Build() || !ValidDimensions(atlas_->TexWidth, atlas_->TexHeight, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)) {
         Reset();
         return false;
     }
+    font_->Scale = uiSize / rasterSize;
     return true;
 }
 
